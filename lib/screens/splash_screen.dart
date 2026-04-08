@@ -34,25 +34,26 @@ class _SplashScreenState extends State<SplashScreen> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color.fromARGB(255, 252, 209, 110), Color.fromARGB(255, 141, 221, 255),],
+            colors: [
+              Color.fromARGB(255, 252, 209, 110), 
+              Color.fromARGB(255, 141, 221, 255),
+            ],
           ),
         ),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Icons.movie, size: 80, color: Colors.white),
-              SizedBox(height: 16),
-              Text(
-                'Film Review',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                ),
+            children: [
+              Image.asset(
+                'assets/images/logo.png', 
+                width: 500,
               ),
-              SizedBox(height: 8),
-              CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              const SizedBox(height: 24),
+              // Indikator Loading
+              const CircularProgressIndicator(
+                color: Colors.white, 
+                strokeWidth: 3,
+              ),
             ],
           ),
         ),
@@ -60,4 +61,3 @@ class _SplashScreenState extends State<SplashScreen> {
     );
   }
 }
-

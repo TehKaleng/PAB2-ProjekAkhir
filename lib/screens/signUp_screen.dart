@@ -12,6 +12,8 @@ class SignUpScreen extends StatefulWidget {
 class _SignUpScreenState extends State<SignUpScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _bioController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
   String _errorText = '';
@@ -21,6 +23,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   void dispose() {
     _nameController.dispose();
     _usernameController.dispose();
+    _emailController.dispose();
+    _bioController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -30,10 +34,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     final name = _nameController.text.trim();
     final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
+    final bio = _bioController.text.trim();
     final password = _passwordController.text.trim();
 
     if (name.isEmpty || username.isEmpty || password.isEmpty) {
-      setState(() => _errorText = 'Semua field wajib diisi');
+      setState(() => _errorText = 'Semua field wajib diisi (name, username, password)');
       return;
     }
 
@@ -42,8 +48,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         !password.contains(RegExp(r'[a-z]')) ||
         !password.contains(RegExp(r'[0-9]'))) {
       setState(() {
-        _errorText =
-            'Password minimal 8 karakter, huruf besar, kecil, dan angka';
+        _errorText = 'Password minimal 8 karakter, huruf besar, kecil, dan angka';
       });
       return;
     }
@@ -51,6 +56,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final encryptedName = CryptoHelper.encrypt(name);
     final encryptedUsername = CryptoHelper.encrypt(username);
     final encryptedPassword = CryptoHelper.encrypt(password);
+    
+    if (email.isNotEmpty) {
+      final encryptedEmail = CryptoHelper.encrypt(email);
+      await prefs.setString('email', encryptedEmail);
+    }
+    if (bio.isNotEmpty) {
+      final encryptedBio = CryptoHelper.encrypt(bio);
+      await prefs.setString('bio', encryptedBio);
+    }
 
     await prefs.setString('name', encryptedName);
     await prefs.setString('username', encryptedUsername);
@@ -58,9 +72,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Sign Up berhasil')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Sign Up berhasil'))
+    );
 
     Navigator.pushReplacementNamed(context, '/signin');
   }
@@ -83,7 +97,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
               ),
             ),
           ),
-           // CURVE BACKGROUND 
+          
+          // CURVE BACKGROUND 
           Positioned(
             top: 0,
             left: 0,
@@ -114,6 +129,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 children: [
                   const SizedBox(height: 120),
 
+                  // LOGO
+                  Image.asset(
+                    'assets/images/logo.png',
+                    width: 500,
+                  ),
+                  const SizedBox(height: 20),
+
                   // TITLE
                   const Text(
                     'Create Account',
@@ -132,6 +154,35 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     controller: _nameController,
                     hint: 'Full name',
                     icon: Icons.person,
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // EMAIL
+                  _buildInputField(
+                    controller: _emailController,
+                    hint: 'Email (optional)',
+                    icon: Icons.email,
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // BIO
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color.fromARGB(255, 255, 242, 211),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: TextField(
+                      controller: _bioController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText: 'Bio (optional)',
+                        border: InputBorder.none,
+                        prefixIcon: Icon(Icons.info_outline),
+                      ),
+                    ),
                   ),
 
                   const SizedBox(height: 16),
@@ -206,7 +257,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
 
                   const SizedBox(height: 20),
-
                 ],
               ),
             ),
@@ -242,7 +292,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       ),
     );
   }
-}
+} // <-- ADDED MISSING BRACE HERE
 
 // WAVE CLIPPER
 class _WaveClipper extends CustomClipper<Path> {

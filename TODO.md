@@ -1,50 +1,23 @@
-# Film Review App Migration TODO
+# Fix Profile Screen Bottom Warning (Lint Issues)
 
-## Status: In Progress
+Status: [ ] Not started [x] Planned [ ] In progress [ ] Completed
 
-### 1. [ ] Update pubspec.yaml
-   - Rename package to riview_film
-   - Update description
+## Steps:
+1. [ ] Edit lib/screens/profile_screen.dart:
+   - Add `@override` to `build()` method.
+   - Replace deprecated `withOpacity()` with `withAlpha()`.
+   - Load real `favoriteFilmCount` from SharedPreferences.
+   - Add safe `File.existsSync()` check.
+   - Add try-catch for data loading.
 
-### 2. [x] Create this TODO.md
+2. [ ] Edit lib/widgets/profile_info_item.dart:
+   - Replace deprecated `withOpacity()`.
 
-### 3. [ ] Models
-   - Rename/Replace lib/models/game.dart → lib/models/film.dart
-     - Game → Film class
-     - platform → year (String)
+3. [ ] Run `flutter analyze` to verify no warnings in profile_screen.dart.
 
-### 4. [ ] Data
-   - Rename/Replace lib/data/game_data.dart → lib/data/film_data.dart
-     - gameList → filmList with film data
+4. [ ] Test profile screen in app (navigate via bottom nav, check no bottom warnings).
 
-### 5. [ ] Widgets
-   - lib/widgets/game_card.dart → film_card.dart
-
-### 6. [ ] Screens (priority order)
-   - lib/screens/home_screen.dart (uses gameList → filmList)
-   - lib/screens/detail_screen.dart
-   - lib/screens/favorite_screen.dart
-   - lib/screens/search_screen.dart
-   - lib/screens/profile_screen.dart
-   - lib/screens/main_screen.dart
-   - lib/screens/splash_screen.dart
-   - Auth: signIn_screen.dart, signUp_screen.dart
-
-### 7. [ ] Entry points
-   - lib/main.dart (app name, routes, imports)
-
-### 8. [ ] Other
-   - lib/widgets/profile_info_item.dart if needed
-   - Update all imports 'riview_game' → 'riview_film'
-
-### 9. [ ] Assets (User)
-   - Rename assets/images/game*.jpg → film*.jpg (provide film posters)
-
-### 10. [ ] Test & Complete
-    - flutter pub get
-    - flutter run
-    - Update README.md
-    - attempt_completion
-
-*Run `flutter pub get` after pubspec changes.*
+## Notes:
+- Fixes `annotate_overrides` and `deprecated_member_use` lints.
+- Improves code robustness.
 

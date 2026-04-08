@@ -93,6 +93,13 @@ class _SignInScreenState extends State<SignInScreen> {
                 children: [
                   const SizedBox(height: 120),
 
+                  // LOGO
+                  Image.asset(
+                    'assets/images/logo.png',
+                    width: 500,
+                  ),
+                  const SizedBox(height: 20),
+
                   // TITLE
                   const Text(
                     'Welcome Back',

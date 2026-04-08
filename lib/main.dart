@@ -18,7 +18,7 @@ class FilmReviewApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Film Review',
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Color.fromARGB(255, 103, 209, 255),),
-      initialRoute: '/splash',
+initialRoute: '/signin',
       routes: {
         '/splash': (_) => const SplashScreen(),
         '/signin': (_) => const SignInScreen(),
