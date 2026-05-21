@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:riview_game/utils/crypto_helper.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -18,6 +18,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   String _errorText = '';
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -29,54 +30,65 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
-  void _signUp() async {
-    final prefs = await SharedPreferences.getInstance();
-
+  Future<void> _signUp() async {
     final name = _nameController.text.trim();
     final username = _usernameController.text.trim();
     final email = _emailController.text.trim();
     final bio = _bioController.text.trim();
     final password = _passwordController.text.trim();
 
-    if (name.isEmpty || username.isEmpty || password.isEmpty) {
-      setState(() => _errorText = 'Semua field wajib diisi (name, username, password)');
+    if (name.isEmpty || username.isEmpty || email.isEmpty || password.isEmpty) {
+      setState(() => _errorText = 'Semua kolom (kecuali bio) wajib diisi.');
       return;
     }
 
-    if (password.length < 8 ||
-        !password.contains(RegExp(r'[A-Z]')) ||
-        !password.contains(RegExp(r'[a-z]')) ||
-        !password.contains(RegExp(r'[0-9]'))) {
-      setState(() {
-        _errorText = 'Password minimal 8 karakter, huruf besar, kecil, dan angka';
-      });
-      return;
+    setState(() {
+      _isLoading = true;
+      _errorText = '';
+    });
+
+    try {
+      // 1. Firebase Auth
+      UserCredential userCredential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: email, password: password);
+
+      DatabaseReference dbRef = FirebaseDatabase.instanceFor(
+        app: FirebaseAuth.instance.app,
+        databaseURL: "https://cinevue-19e5e-default-rtdb.asia-southeast1.firebasedatabase.app/", 
+      ).ref("users/${userCredential.user!.uid}");
+
+      await dbRef.set({
+        'uid': userCredential.user!.uid,
+        'name': name,
+        'username': username,
+        'email': email,
+        'bio': bio,
+        'createdAt': ServerValue.timestamp,
+      }).timeout(const Duration(seconds: 15)); // Timeout agar tidak stuck selamanya
+
+      // 3. Sign Out & Navigasi
+      await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Registrasi berhasil! Silakan login.')),
+      );
+
+      // Pindah ke halaman sign in
+      Navigator.pushReplacementNamed(context, '/signin');
+
+    } on FirebaseAuthException catch (e) {
+      setState(() => _errorText = e.message ?? 'Error Autentikasi');
+    } on FirebaseException catch (e) {
+      setState(() => _errorText = 'Database Error: ${e.message}');
+    } catch (e) {
+      setState(() => _errorText = 'Terjadi kesalahan: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
-
-    final encryptedName = CryptoHelper.encrypt(name);
-    final encryptedUsername = CryptoHelper.encrypt(username);
-    final encryptedPassword = CryptoHelper.encrypt(password);
-    
-    if (email.isNotEmpty) {
-      final encryptedEmail = CryptoHelper.encrypt(email);
-      await prefs.setString('email', encryptedEmail);
-    }
-    if (bio.isNotEmpty) {
-      final encryptedBio = CryptoHelper.encrypt(bio);
-      await prefs.setString('bio', encryptedBio);
-    }
-
-    await prefs.setString('name', encryptedName);
-    await prefs.setString('username', encryptedUsername);
-    await prefs.setString('password', encryptedPassword);
-
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Sign Up berhasil'))
-    );
-
-    Navigator.pushReplacementNamed(context, '/signin');
   }
 
   @override
@@ -84,179 +96,67 @@ class _SignUpScreenState extends State<SignUpScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          // BACKGROUND GRADIENT
+          // Background Gradient
           Container(
-            width: double.infinity,
-            height: double.infinity,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
+                colors: [Color(0xFFFCD16E), Color(0xFF8DDDFF)],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Colors.white, Color.fromARGB(255, 255, 244, 218)],
-                stops: [0.0, 0.85],
               ),
             ),
           ),
-          
-          // CURVE BACKGROUND 
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: ClipPath(
-              clipper: _WaveClipper(),
-              child: Container(
-                height: 260,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color.fromARGB(255, 252, 209, 110),
-                      Color.fromARGB(255, 141, 221, 255),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // CONTENT
           Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.all(24.0),
               child: Column(
                 children: [
-                  const SizedBox(height: 120),
-
-                  // LOGO
-                  Image.asset(
-                    'assets/images/logo.png',
-                    width: 500,
-                  ),
-                  const SizedBox(height: 20),
-
-                  // TITLE
                   const Text(
-                    'Create Account',
+                    "Create Account",
                     style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Register to get started',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-
-                  const SizedBox(height: 40),
-
-                  // NAME
-                  _buildInputField(
-                    controller: _nameController,
-                    hint: 'Full name',
-                    icon: Icons.person,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // EMAIL
-                  _buildInputField(
-                    controller: _emailController,
-                    hint: 'Email (optional)',
-                    icon: Icons.email,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // BIO
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color.fromARGB(255, 255, 242, 211),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: TextField(
-                      controller: _bioController,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        hintText: 'Bio (optional)',
-                        border: InputBorder.none,
-                        prefixIcon: Icon(Icons.info_outline),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // USERNAME
-                  _buildInputField(
-                    controller: _usernameController,
-                    hint: 'Username',
-                    icon: Icons.account_circle,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // PASSWORD
+                  const SizedBox(height: 30),
+                  _buildInputField(controller: _nameController, hint: "Full Name", icon: Icons.person),
+                  const SizedBox(height: 15),
+                  _buildInputField(controller: _usernameController, hint: "Username", icon: Icons.alternate_email),
+                  const SizedBox(height: 15),
+                  _buildInputField(controller: _emailController, hint: "Email", icon: Icons.email),
+                  const SizedBox(height: 15),
+                  _buildInputField(controller: _bioController, hint: "Bio", icon: Icons.info_outline),
+                  const SizedBox(height: 15),
                   _buildInputField(
                     controller: _passwordController,
-                    hint: 'Password',
+                    hint: "Password",
                     icon: Icons.lock,
                     obscureText: _obscurePassword,
-                    errorText: _errorText.isEmpty ? null : _errorText,
                     suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
-                      },
+                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                     ),
                   ),
-
+                  if (_errorText.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 15),
+                      child: Text(_errorText, 
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                    ),
                   const SizedBox(height: 30),
-
-                  // SIGN UP BUTTON
                   SizedBox(
-                    width: 220,
-                    height: 48,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.bottomCenter,
-                          end: Alignment.topCenter,
-                          colors: [
-                            Color.fromARGB(255, 158, 226, 255),
-                            Color.fromARGB(255, 255, 233, 183),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(30),
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _signUp,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF20A6DF),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                       ),
-                      child: ElevatedButton(
-                        onPressed: _signUp,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                        ),
-                        child: const Text(
-                          'Daftar',
-                          style: TextStyle(
-                            color: Colors.black87,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+                      child: _isLoading 
+                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Text("Sign Up", style: TextStyle(fontSize: 18)),
                     ),
                   ),
-
-                  const SizedBox(height: 20),
                 ],
               ),
             ),
@@ -266,14 +166,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
-  // INPUT FIELD
   Widget _buildInputField({
     required TextEditingController controller,
     required String hint,
     required IconData icon,
     bool obscureText = false,
     Widget? suffixIcon,
-    String? errorText,
   }) {
     return TextField(
       controller: controller,
@@ -282,37 +180,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
         hintText: hint,
         prefixIcon: Icon(icon),
         suffixIcon: suffixIcon,
-        errorText: errorText,
         filled: true,
-        fillColor: const Color.fromARGB(255, 255, 242, 211),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(30),
-          borderSide: BorderSide.none,
-        ),
+        fillColor: Colors.white.withOpacity(0.8),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
       ),
     );
   }
-} // <-- ADDED MISSING BRACE HERE
-
-// WAVE CLIPPER
-class _WaveClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final path = Path();
-    path.lineTo(0, size.height - 60);
-
-    path.quadraticBezierTo(
-      size.width / 2,
-      size.height,
-      size.width,
-      size.height - 60,
-    );
-
-    path.lineTo(size.width, 0);
-    path.close();
-    return path;
-  }
-
-  @override
-  bool shouldReclip(CustomClipper<Path> oldClipper) => false;
 }

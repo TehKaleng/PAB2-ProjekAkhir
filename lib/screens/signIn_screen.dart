@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:riview_game/utils/crypto_helper.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -18,30 +17,19 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _obscurePassword = true;
 
   void _signIn() async {
-    final prefs = await SharedPreferences.getInstance();
+  try {
+    // Gunakan email controller untuk login (Firebase Auth default pakai email)
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: _usernameController.text.trim(), // Pastikan input ini adalah email
+      password: _passwordController.text.trim(),
+    );
 
-    final inputUsername = _usernameController.text.trim();
-    final inputPassword = _passwordController.text.trim();
-
-    final encryptedUsername = prefs.getString('username');
-    final encryptedPassword = prefs.getString('password');
-
-    if (encryptedUsername == null || encryptedPassword == null) {
-      setState(() => _errorText = 'User belum terdaftar');
-      return;
-    }
-
-    final savedUsername = CryptoHelper.decrypt(encryptedUsername);
-    final savedPassword = CryptoHelper.decrypt(encryptedPassword);
-
-    if (inputUsername == savedUsername && inputPassword == savedPassword) {
-      await prefs.setBool('isSignedIn', true);
-      if (!mounted) return;
-      Navigator.pushReplacementNamed(context, '/main');
-    } else {
-      setState(() => _errorText = 'Username atau password salah');
-    }
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, '/main');
+  } on FirebaseAuthException {
+    setState(() => _errorText = 'Email atau password salah');
   }
+}
 
   @override
   Widget build(BuildContext context) {

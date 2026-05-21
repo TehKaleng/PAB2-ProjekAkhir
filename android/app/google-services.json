@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "1015577143692",
+    "firebase_url": "https://cinevue-19e5e-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "cinevue-19e5e",
+    "storage_bucket": "cinevue-19e5e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1015577143692:android:1135084deb83fcace7cea9",
+        "android_client_info": {
+          "package_name": "com.example.riview_game"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAvchZnNDotrG_aLFLbQaZki8TQuVejyE0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

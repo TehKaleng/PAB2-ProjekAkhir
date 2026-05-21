@@ -1,12 +1,11 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart'; // Untuk kIsWeb
 import 'package:flutter/material.dart';
-import 'package:riview_game/widgets/profile_info_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
-import '../utils/crypto_helper.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 import '../data/film_data.dart';
-//import '../models/film.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -16,142 +15,25 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool isSignedIn = true;
+  bool isSignedIn = false;
   bool editMode = false;
-  String userName = '';
-  String fullName = '';
+  bool isLoading = true;
+
+  String userName = 'Loading...';
+  String fullName = 'Loading...';
   String email = '';
   String bio = '';
   int favoriteFilmCount = 0;
 
+  final String _databaseURL = "https://cinevue-19e5e-default-rtdb.asia-southeast1.firebasedatabase.app/";
   final ImagePicker _picker = ImagePicker();
-  File? _profileImage;
+  File? _profileImage; // Untuk Mobile
+  String? _webImage;   // Untuk Web
 
   late TextEditingController fullNameController;
   late TextEditingController usernameController;
   late TextEditingController emailController;
   late TextEditingController bioController;
-
-  bool get _supportsImagePicker =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-
-  Future<void> _loadUserData() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final encryptedUsername = prefs.getString('username');
-    final encryptedName = prefs.getString('name');
-    final encryptedEmail = prefs.getString('email');
-    final encryptedBio = prefs.getString('bio');
-    final signedIn = prefs.getBool('isSignedIn') ?? false;
-
-    int favoriteCount = 0;
-    for (final film in filmList) {
-      if (prefs.getBool('favorite_${film.id}') ?? false) {
-        favoriteCount++;
-      }
-    }
-
-    try {
-      if (mounted) {
-        setState(() {
-          isSignedIn = signedIn;
-
-          if (encryptedUsername != null && encryptedUsername.isNotEmpty) {
-            userName = CryptoHelper.decrypt(encryptedUsername);
-            usernameController.text = userName;
-          }
-
-          if (encryptedName != null && encryptedName.isNotEmpty) {
-            fullName = CryptoHelper.decrypt(encryptedName);
-            fullNameController.text = fullName;
-          }
-
-          if (encryptedEmail != null && encryptedEmail.isNotEmpty) {
-            email = CryptoHelper.decrypt(encryptedEmail);
-            emailController.text = email;
-          }
-
-          if (encryptedBio != null && encryptedBio.isNotEmpty) {
-            bio = CryptoHelper.decrypt(encryptedBio);
-            bioController.text = bio;
-          }
-          favoriteFilmCount = favoriteCount;
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() {
-        favoriteFilmCount = favoriteCount;
-      });
-    }
-  }
-
-  Future<void> _loadProfileImage() async {
-    final prefs = await SharedPreferences.getInstance();
-    final path = prefs.getString('profile_image_path');
-
-    if (path != null && path.isNotEmpty) {
-      final imageFile = File(path);
-      if (await imageFile.exists()) {
-        if (mounted) {
-          setState(() {
-            _profileImage = imageFile;
-          });
-        }
-      }
-    }
-  }
-
-  Future<void> _getImage(ImageSource source) async {
-    final pickedFile = await _picker.pickImage(source: source);
-
-    if (pickedFile != null) {
-      final prefs = await SharedPreferences.getInstance();
-      setState(() {
-        _profileImage = File(pickedFile.path);
-      });
-      await prefs.setString('profile_image_path', pickedFile.path);
-    }
-  }
-
-  void _showPicker() {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const ListTile(title: Text('Pilih Sumber Gambar')),
-          ListTile(
-            leading: const Icon(Icons.photo),
-            title: const Text('Galeri'),
-            onTap: () {
-              Navigator.pop(context);
-              _getImage(ImageSource.gallery);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.camera_alt),
-            title: const Text('Kamera'),
-            onTap: () {
-              Navigator.pop(context);
-              _getImage(ImageSource.camera);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  void signIn() {
-    Navigator.pushNamed(context, '/signin');
-  }
-
-  Future<void> signOut() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('isSignedIn', false);
-
-    if (!mounted) return;
-    Navigator.pushReplacementNamed(context, '/signin');
-  }
 
   @override
   void initState() {
@@ -160,8 +42,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     usernameController = TextEditingController();
     emailController = TextEditingController();
     bioController = TextEditingController();
-    _loadUserData();
-    _loadProfileImage();
+    _checkAuthAndLoadData();
+    _loadStoredImage();
   }
 
   @override
@@ -173,250 +55,254 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  Future<void> _toggleEditMode() async {
-    if (editMode) {
-      // Save changes
-      final prefs = await SharedPreferences.getInstance();
+  // --- AMBIL DATA DARI DATABASE ---
+  Future<void> _checkAuthAndLoadData() async {
+    final user = FirebaseAuth.instance.currentUser;
 
-      final encryptedFullName = CryptoHelper.encrypt(fullNameController.text.trim());
-      final encryptedUsername = CryptoHelper.encrypt(usernameController.text.trim());
-      final encryptedEmail = emailController.text.trim().isEmpty ? null : CryptoHelper.encrypt(emailController.text.trim());
-      final encryptedBio = bioController.text.trim().isEmpty ? null : CryptoHelper.encrypt(bioController.text.trim());
+    if (user != null) {
+      setState(() => isSignedIn = true);
+      try {
+        DatabaseReference userRef = FirebaseDatabase.instanceFor(
+          app: FirebaseAuth.instance.app,
+          databaseURL: _databaseURL,
+        ).ref("users/${user.uid}");
 
-      await prefs.setString('name', encryptedFullName);
-      await prefs.setString('username', encryptedUsername);
-      if (encryptedEmail != null) {
-        await prefs.setString('email', encryptedEmail);
-      } else {
-        await prefs.remove('email');
-      }
-      if (encryptedBio != null) {
-        await prefs.setString('bio', encryptedBio);
-      } else {
-        await prefs.remove('bio');
-      }
+        final snapshot = await userRef.get().timeout(const Duration(seconds: 10));
 
-      if (mounted) {
-        setState(() {
-          fullName = fullNameController.text.trim();
-          userName = usernameController.text.trim();
-          email = emailController.text.trim();
-          bio = bioController.text.trim();
-          editMode = false;
-        });
+        if (snapshot.exists) {
+          final data = snapshot.value as Map<dynamic, dynamic>;
+          setState(() {
+            fullName = data['name']?.toString() ?? 'No Name';
+            userName = data['username']?.toString() ?? 'No Username';
+            email = data['email']?.toString() ?? user.email ?? '';
+            bio = data['bio']?.toString() ?? '-';
+            
+            fullNameController.text = fullName;
+            usernameController.text = userName;
+            emailController.text = email;
+            bioController.text = bio;
+          });
+        }
+      } catch (e) {
+        debugPrint("Error Firebase: $e");
       }
-    } else {
+    }
+    await _loadFavoriteCount();
+    if (mounted) setState(() => isLoading = false);
+  }
+
+  // --- LOGIKA IMAGE PICKER ---
+  Future<void> _loadStoredImage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final imagePath = prefs.getString('profile_image');
+    if (imagePath != null) {
       setState(() {
-        editMode = true;
+        if (kIsWeb) {
+          _webImage = imagePath;
+        } else {
+          _profileImage = File(imagePath);
+        }
       });
     }
   }
 
-  Widget _buildEditField(IconData icon, String label, TextEditingController controller) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(13),
-            blurRadius: 10,
-          ),
-        ],
-      ),
-      child: TextField(
-        controller: controller,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: Icon(icon, color: Colors.blue),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? pickedFile = await _picker.pickImage(
+        source: source,
+        imageQuality: 80,
+      );
+
+      if (pickedFile != null) {
+        final prefs = await SharedPreferences.getInstance();
+        setState(() {
+          if (kIsWeb) {
+            _webImage = pickedFile.path;
+          } else {
+            _profileImage = File(pickedFile.path);
+          }
+        });
+        await prefs.setString('profile_image', pickedFile.path);
+      }
+    } catch (e) {
+      debugPrint("Error Picking Image: $e");
+    }
+  }
+
+  void _showPickerOptions() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text('Galeri'),
+              onTap: () {
+                _pickImage(ImageSource.gallery);
+                Navigator.pop(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera),
+              title: const Text('Kamera'),
+              onTap: () {
+                _pickImage(ImageSource.camera);
+                Navigator.pop(context);
+              },
+            ),
+          ],
         ),
       ),
     );
   }
 
+  // --- LOGIKA FAVORIT & AUTH ---
+  Future<void> _loadFavoriteCount() async {
+    final prefs = await SharedPreferences.getInstance();
+    int count = 0;
+    for (final film in filmList) {
+      if (prefs.getBool('favorite_${film.id}') ?? false) count++;
+    }
+    setState(() => favoriteFilmCount = count);
+  }
+
+  Future<void> _saveProfile() async {
+    setState(() => isLoading = true);
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await FirebaseDatabase.instanceFor(
+          app: FirebaseAuth.instance.app,
+          databaseURL: _databaseURL,
+        ).ref("users/${user.uid}").update({
+          'name': fullNameController.text,
+          'username': usernameController.text,
+          'bio': bioController.text,
+        });
+        await _checkAuthAndLoadData();
+        setState(() => editMode = false);
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Gagal: $e")));
+    }
+    setState(() => isLoading = false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
     return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: Stack(
-        children: [
-          // BACKGROUND
-          Container(
-            height: 220,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  Color.fromARGB(255, 131, 218, 255),
-                  Color.fromARGB(255, 255, 227, 135),
-                ],
-              ),
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SingleChildScrollView(
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            _buildHeader(),
+            Padding(
+              padding: const EdgeInsets.all(16.0),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(height: 140),
-
-                  // AVATAR BESAR
-                  Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      CircleAvatar(
-                        radius: 85,
-                        backgroundColor: Colors.white,
-                        backgroundImage: _profileImage != null
-                            ? FileImage(_profileImage!)
-                            : null,
-                        child: _profileImage == null ? const Icon(Icons.person, size: 100, color: Colors.grey) : null,
-                      ),
-                      if (isSignedIn && _supportsImagePicker)
-                        Positioned(
-                          bottom: 0,
-                          right: 0,
-                          child: CircleAvatar(
-                            backgroundColor: Colors.black54,
-                            radius: 25,
-                            child: IconButton(
-                              icon: const Icon(
-                                Icons.camera_alt,
-                                color: Colors.white,
-                              ),
-                              onPressed: _showPicker,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // EDIT TOGGLE BUTTON
-                  if (isSignedIn)
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        icon: Icon(editMode ? Icons.save : Icons.edit),
-                        label: Text(editMode ? 'Save Profile' : 'Edit Profile'),
-                        onPressed: _toggleEditMode,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: editMode ? Colors.green : Colors.orange,
-                          foregroundColor: Colors.white,
-                        ),
-                      ),
-                    ),
-
-                  const SizedBox(height: 16),
-
-                  // PROFILE INFO - EDITABLE
-                  if (!editMode) ...[
-                    ProfileMenuItem(
-                      icon: Icons.lock,
-                      text: 'Username: $userName',
-                      color: const Color.fromARGB(255, 135, 99, 0),
-                    ),
-                    ProfileMenuItem(
-                      icon: Icons.person,
-                      text: 'Full Name: $fullName',
-                      color: Colors.blueAccent,
-                    ),
-                    ProfileMenuItem(
-                      icon: Icons.email,
-                      text: 'Email: ${email.isEmpty ? "Not set" : email}',
-                      color: Colors.teal,
-                    ),
-                    ProfileMenuItem(
-                      icon: Icons.info,
-                      text: 'Bio: ${bio.isEmpty ? "Not set" : bio}',
-                      color: Colors.purple,
-                    ),
-                    ProfileMenuItem(
-                      icon: Icons.favorite,
-                      text: 'Favorites: $favoriteFilmCount',
-                      color: Colors.pinkAccent,
-                    ),
+                  if (isSignedIn) ...[
+                    _buildEditButton(),
+                    const SizedBox(height: 20),
+                    editMode ? _buildEditFields() : _buildProfileDetails(),
+                    const SizedBox(height: 30),
+                    _buildSignOutButton(),
                   ] else ...[
-                    // EDIT FIELDS
-                    _buildEditField(Icons.person, 'Full Name', fullNameController),
-                    _buildEditField(Icons.account_circle, 'Username', usernameController),
-                    _buildEditField(Icons.email, 'Email (optional)', emailController),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: TextField(
-                        controller: bioController,
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          labelText: 'Bio',
-                          hintText: 'Tell us about yourself...',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                      ),
-                    ),
+                    const Center(child: Text("Silakan login terlebih dahulu")),
                   ],
-
-                  const SizedBox(height: 30),
-
-                  // SIGN OUT / SIGN IN BUTTON
-                  SizedBox(
-                    width: 160,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color.fromARGB(255, 255, 232, 157),
-                        borderRadius: BorderRadius.circular(30),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withAlpha(38),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ElevatedButton(
-                        onPressed: isSignedIn ? signOut : signIn,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                        ),
-                        child: Text(
-                          isSignedIn ? 'Sign Out' : 'Sign In',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color.fromARGB(255, 32, 166, 223),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20), // extra padding bottom
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
-}
 
+  Widget _buildHeader() {
+    return Container(
+      height: 250,
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFFFFE387), Color(0xFF83DAFF)],
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        ),
+      ),
+      child: Center(
+        child: Stack(
+          alignment: Alignment.bottomRight,
+          children: [
+            CircleAvatar(
+              radius: 70,
+              backgroundColor: Colors.white,
+              backgroundImage: kIsWeb 
+                ? (_webImage != null ? NetworkImage(_webImage!) : null) as ImageProvider?
+                : (_profileImage != null ? FileImage(_profileImage!) : null),
+              child: (_profileImage == null && _webImage == null)
+                  ? const Icon(Icons.person, size: 80, color: Colors.grey)
+                  : null,
+            ),
+            if (isSignedIn)
+              IconButton(
+                onPressed: _showPickerOptions,
+                icon: const CircleAvatar(
+                  backgroundColor: Colors.blue,
+                  child: Icon(Icons.camera_alt, color: Colors.white, size: 20),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEditButton() {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: () => editMode ? _saveProfile() : setState(() => editMode = true),
+        style: ElevatedButton.styleFrom(backgroundColor: editMode ? Colors.green : Colors.blue),
+        child: Text(editMode ? "Simpan Perubahan" : "Edit Profil", style: const TextStyle(color: Colors.white)),
+      ),
+    );
+  }
+
+  Widget _buildProfileDetails() {
+    return Column(
+      children: [
+        _infoTile(Icons.badge, "Nama", fullName),
+        _infoTile(Icons.alternate_email, "Username", userName),
+        _infoTile(Icons.email, "Email", email),
+        _infoTile(Icons.info_outline, "Bio", bio),
+        _infoTile(Icons.favorite, "Total Favorit", "$favoriteFilmCount Film"),
+      ],
+    );
+  }
+
+  Widget _infoTile(IconData icon, String label, String value) {
+    return ListTile(
+      leading: Icon(icon, color: Colors.blue),
+      title: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      subtitle: Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+    );
+  }
+
+  Widget _buildEditFields() {
+    return Column(
+      children: [
+        TextField(controller: fullNameController, decoration: const InputDecoration(labelText: "Nama Lengkap")),
+        TextField(controller: usernameController, decoration: const InputDecoration(labelText: "Username")),
+        TextField(controller: bioController, decoration: const InputDecoration(labelText: "Bio"), maxLines: 3),
+      ],
+    );
+  }
+
+  Widget _buildSignOutButton() {
+    return OutlinedButton(
+      onPressed: () => FirebaseAuth.instance.signOut().then((_) => Navigator.pushReplacementNamed(context, '/signin')),
+      child: const Text("Sign Out", style: TextStyle(color: Colors.red)),
+    );
+  }
+}
